@@ -8,6 +8,11 @@
     img { width: 100vw; height: 100vh; object-fit: cover; transform: scaleX(-1); }
   </style>
 </head>
+<script>
+  addEventListener("keydown", e => {
+    if (e.key === "t") fetch("http://127.0.0.1:8000/toggle", {mode: "no-cors"});
+  });
+</script>
 <body>
   <img src="http://127.0.0.1:8000/stream">
 </body>

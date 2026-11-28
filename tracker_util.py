@@ -5,6 +5,7 @@ import numpy as np
 import mediapipe as mp
 from mediapipe.tasks import python as mpp
 from mediapipe.tasks.python import vision
+import threading, time
 
 TIPS = [4, 8, 12, 16, 20]  # thumb, index, middle, ring, pinky tips
 MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hand_landmarker.task")
@@ -13,45 +14,139 @@ URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_land
 if not os.path.exists(MODEL):
     urllib.request.urlretrieve(URL, MODEL)
 
-landmarker = vision.HandLandmarker.create_from_options(
-    vision.HandLandmarkerOptions(
-        base_options=mpp.BaseOptions(model_asset_path=MODEL),
-        num_hands=2,
+def make_landmarker():
+    return vision.HandLandmarker.create_from_options(
+        vision.HandLandmarkerOptions(
+            base_options=mpp.BaseOptions(model_asset_path=MODEL),
+            running_mode=vision.RunningMode.VIDEO,
+            num_hands=2,
+            min_hand_detection_confidence=0.3,
+            min_hand_presence_confidence=0.3,
+            min_tracking_confidence=0.3,
+        )
     )
-)
 
 
-def frames(cam=0):
-    cap = cv2.VideoCapture(cam, cv2.CAP_AVFOUNDATION)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    fails = 0
+class Camera:
+    def __init__(self, cam=0, width=1280, height=720):
+        self.cap = cv2.VideoCapture(cam, cv2.CAP_AVFOUNDATION)
+        self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self.frame, self.running = None, True
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while self.running:
+            ok, f = self.cap.read()
+            if ok:
+                self.frame = f
+            else:
+                time.sleep(0.01)
+
+    def release(self):
+        self.running = False
+        time.sleep(0.05)
+        self.cap.release()
+
+class Detector:
+    def __init__(self, camera, det_width=480):
+        self.camera, self.det_width = camera, det_width
+        self.result, self.running = [], True
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        lm = make_landmarker()
+        last, t0, last_ts = None, time.monotonic(), -1
+        try:
+            while self.running:
+                img = self.camera.frame
+                if img is None or img is last:
+                    time.sleep(0.005)
+                    continue
+                last = img
+                h, w = img.shape[:2]
+                small = cv2.resize(img, (self.det_width, int(h * self.det_width / w)))
+                rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+                ts = max(int((time.monotonic() - t0) * 1000), last_ts + 1)
+                last_ts = ts
+                res = lm.detect_for_video(
+                    mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+                self.result = res.hand_landmarks
+        finally:
+            lm.close()
+
+
+twist = False
+
+
+def toggle():
+    global twist
+    twist = not twist
+
+
+def on_screen(l):
+    return 0 <= l.x <= 1 and 0 <= l.y <= 1
+
+state = {}
+
+
+def ratio(hd, tip, w, h):
+    P = lambda i: np.array([hd[i].x * w, hd[i].y * h, hd[i].z * w])
+    d = lambda a, b: np.linalg.norm(P(a) - P(b))
+    return d(0, 8) / d(0, 6) if tip == 8 else d(4, 17) / d(3, 17)
+
+
+def visible(key, r, enter=1.15, leave=1.0):
+    state[key] = r > (leave if state.get(key) else enter)
+    return state[key]
+
+
+def draw_shape(img, overlay, hands, w, h):
+    hands = sorted(hands, key=lambda hd: hd[0].x)[:2]  # left-to-right by wrist
+    pts = []
+    for n, hd in enumerate(hands):
+        t, i = hd[4], hd[8]
+        pair = [t, i] if (n == 0 or twist) else [i, t]
+        pts += [[int(p.x * w), int(p.y * h)] for p in pair if on_screen(p)]
+        """
+        # allows the user to retain the polygon even when fingers used to define polygon are outside of screen
+        def clamp(p):
+                    return [int(min(max(p.x, 0), 1) * (w - 1)), int(min(max(p.y, 0), 1) * (h - 1))]
+
+                pts += [clamp(p) for p in pair]
+        """
+    pts = np.array(pts, np.int32)
+    if len(pts) >= 3:
+        cv2.fillPoly(overlay, [pts], (0, 255, 0))
+        cv2.polylines(img, [pts], True, (0, 255, 0), 2)
+    elif len(pts) == 2:
+        cv2.line(img, tuple(int(v) for v in pts[0]), tuple(int(v) for v in pts[1]), (0, 255, 0), 2)
+    for p in pts:
+        cv2.circle(img, (int(p[0]), int(p[1])), 6, (0, 0, 255), -1)
+
+def frames(cam=0, fps=24, quality=75):
+    camera = Camera(cam)
+    det = Detector(camera)
+    period, last = 1 / fps, None
     try:
         while True:
-            ok, img = cap.read()
-            if not ok:
-                fails += 1
-                print("read failed", fails)
-                if fails > 30:
-                    break
+            t = time.time()
+            img = camera.frame
+            if img is None or img is last:
+                time.sleep(0.003)
                 continue
-            fails = 0
+            last = img
+            img = img.copy()
             h, w = img.shape[:2]
-            rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-            res = landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-            if res.hand_landmarks:
+            hands = det.result
+            if hands:
                 overlay = img.copy()
-                for hand in res.hand_landmarks:
-                    pts = np.array([[int(hand[i].x * w), int(hand[i].y * h)] for i in TIPS], np.int32)
-                    hull = cv2.convexHull(pts)
-                    cv2.fillPoly(overlay, [hull], (0, 255, 0))
-                    cv2.polylines(img, [hull], True, (0, 255, 0), 2)
-                    for p in pts:
-                        cv2.circle(img, (int(p[0]), int(p[1])), 6, (0, 0, 255), -1)
+                draw_shape(img, overlay, hands, w, h)
                 img = cv2.addWeighted(overlay, 0.3, img, 0.7, 0)
-            yield cv2.imencode(".jpg", img)[1].tobytes()
-    except Exception:
-        import traceback; traceback.print_exc()
+            yield cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+            time.sleep(max(0, period - (time.time() - t)))
     finally:
-        print("stream ended")
-        cap.release()
+        det.running = False
+        camera.release()
