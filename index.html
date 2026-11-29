@@ -4,16 +4,21 @@
   <meta charset="utf-8">
   <title>Camera</title>
   <style>
-    body { margin: 0; background: #000; }
-    img { width: 100vw; height: 100vh; object-fit: cover; transform: scaleX(-1); }
+    body { margin: 0; background: #000; display: flex; height: 100vh; color: #fff; font-family: sans-serif; }
+    #feed { flex: 0 0 70%; display: flex; align-items: center; justify-content: flex-start; }
+    #feed img { width: 100%; max-height: 100vh; object-fit: contain; transform: scaleX(-1); }
+    #panel { flex: 1; padding: 16px; border-left: 1px solid #333; }
   </style>
 </head>
-<script>
-  addEventListener("keydown", e => {
-    if (e.key === "t") fetch("http://127.0.0.1:8000/toggle", {mode: "no-cors"});
-  });
-</script>
 <body>
-  <img src="http://127.0.0.1:8000/stream">
+  <div id="feed"><img src="http://127.0.0.1:8000/stream"></div>
+  <div id="panel">
+    <button onclick="fetch('http://127.0.0.1:8000/toggle', {mode: 'no-cors'})">Toggle twist</button>
+  </div>
+  <script>
+    addEventListener("keydown", e => {
+      if (e.key === "t") fetch("http://127.0.0.1:8000/toggle", {mode: "no-cors"});
+    });
+  </script>
 </body>
 </html>

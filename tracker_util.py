@@ -11,6 +11,38 @@ TIPS = [4, 8, 12, 16, 20]  # thumb, index, middle, ring, pinky tips
 MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hand_landmarker.task")
 URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 
+ALPHA = 0.15  # 0 = invisible, 1 = solid
+WHITE = (255, 255, 255)
+
+PIP = {8: 6, 12: 10}  # index and middle: tip -> PIP joint
+
+twist = False
+
+state = {}
+
+def ratio(hd, tip, w, h):
+    P = lambda i: np.array([hd[i].x * w, hd[i].y * h, hd[i].z * w])
+    d = lambda a, b: np.linalg.norm(P(a) - P(b))
+    return d(4, 17) / d(3, 17) if tip == 4 else d(0, tip) / d(0, PIP[tip])
+
+
+def draw_shape(img, overlay, hands, w, h):
+    hands = sorted(hands, key=lambda hd: hd[0].x)[:2]
+    pts = []
+    for n, hd in enumerate(hands):
+        order = [4, 8, 12] if (n == 0 or twist) else [12, 8, 4]
+        for tip in order:
+            if on_screen(hd[tip]) and visible((n, tip), ratio(hd, tip, w, h)):
+                pts.append([int(hd[tip].x * w), int(hd[tip].y * h)])
+    pts = np.array(pts, np.int32)
+    if len(pts) >= 3:
+        cv2.fillPoly(overlay, [pts], WHITE)
+        cv2.polylines(overlay, [pts], True, WHITE, 2)
+    elif len(pts) == 2:
+        cv2.line(overlay, tuple(int(v) for v in pts[0]), tuple(int(v) for v in pts[1]), WHITE, 2)
+    for p in pts:
+        cv2.circle(overlay, (int(p[0]), int(p[1])), 6, WHITE, -1)
+
 if not os.path.exists(MODEL):
     urllib.request.urlretrieve(URL, MODEL)
 
@@ -77,10 +109,6 @@ class Detector:
         finally:
             lm.close()
 
-
-twist = False
-
-
 def toggle():
     global twist
     twist = not twist
@@ -88,9 +116,6 @@ def toggle():
 
 def on_screen(l):
     return 0 <= l.x <= 1 and 0 <= l.y <= 1
-
-state = {}
-
 
 def ratio(hd, tip, w, h):
     P = lambda i: np.array([hd[i].x * w, hd[i].y * h, hd[i].z * w])
@@ -102,29 +127,6 @@ def visible(key, r, enter=1.15, leave=1.0):
     state[key] = r > (leave if state.get(key) else enter)
     return state[key]
 
-
-def draw_shape(img, overlay, hands, w, h):
-    hands = sorted(hands, key=lambda hd: hd[0].x)[:2]  # left-to-right by wrist
-    pts = []
-    for n, hd in enumerate(hands):
-        t, i = hd[4], hd[8]
-        pair = [t, i] if (n == 0 or twist) else [i, t]
-        pts += [[int(p.x * w), int(p.y * h)] for p in pair if on_screen(p)]
-        """
-        # allows the user to retain the polygon even when fingers used to define polygon are outside of screen
-        def clamp(p):
-                    return [int(min(max(p.x, 0), 1) * (w - 1)), int(min(max(p.y, 0), 1) * (h - 1))]
-
-                pts += [clamp(p) for p in pair]
-        """
-    pts = np.array(pts, np.int32)
-    if len(pts) >= 3:
-        cv2.fillPoly(overlay, [pts], (0, 255, 0))
-        cv2.polylines(img, [pts], True, (0, 255, 0), 2)
-    elif len(pts) == 2:
-        cv2.line(img, tuple(int(v) for v in pts[0]), tuple(int(v) for v in pts[1]), (0, 255, 0), 2)
-    for p in pts:
-        cv2.circle(img, (int(p[0]), int(p[1])), 6, (0, 0, 255), -1)
 
 def frames(cam=0, fps=24, quality=75):
     camera = Camera(cam)
