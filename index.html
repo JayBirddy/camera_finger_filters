@@ -13,8 +13,16 @@
 <body>
   <div id="feed"><img src="http://127.0.0.1:8000/stream"></div>
   <div id="panel">
+    <label><input type="checkbox" checked data-tip="4"> Thumb</label><br>
+    <label><input type="checkbox" checked data-tip="8"> Index</label><br>
+    <label><input type="checkbox" checked data-tip="12"> Middle</label><br><br>
     <button onclick="fetch('http://127.0.0.1:8000/toggle', {mode: 'no-cors'})">Toggle twist</button>
   </div>
+  <script>
+    document.querySelectorAll("[data-tip]").forEach(cb =>
+      cb.addEventListener("change", () =>
+        fetch(`http://127.0.0.1:8000/set?tip=${cb.dataset.tip}&on=${cb.checked ? 1 : 0}`, {mode: "no-cors"})));
+  </script>
   <script>
     addEventListener("keydown", e => {
       if (e.key === "t") fetch("http://127.0.0.1:8000/toggle", {mode: "no-cors"});

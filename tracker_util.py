@@ -20,6 +20,14 @@ twist = False
 
 state = {}
 
+enabled = {4: True, 8: True, 12: True}  # thumb, index, middle
+
+
+def set_tip(tip, on):
+    if tip in enabled:
+        enabled[tip] = on
+
+
 def ratio(hd, tip, w, h):
     P = lambda i: np.array([hd[i].x * w, hd[i].y * h, hd[i].z * w])
     d = lambda a, b: np.linalg.norm(P(a) - P(b))
@@ -32,7 +40,7 @@ def draw_shape(img, overlay, hands, w, h):
     for n, hd in enumerate(hands):
         order = [4, 8, 12] if (n == 0 or twist) else [12, 8, 4]
         for tip in order:
-            if on_screen(hd[tip]) and visible((n, tip), ratio(hd, tip, w, h)):
+            if enabled[tip] and on_screen(hd[tip]) and visible((n, tip), ratio(hd, tip, w, h)):
                 pts.append([int(hd[tip].x * w), int(hd[tip].y * h)])
     pts = np.array(pts, np.int32)
     if len(pts) >= 3:

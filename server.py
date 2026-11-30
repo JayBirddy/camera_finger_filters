@@ -1,16 +1,23 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from tracker_util import frames, toggle
 
+from urllib.parse import urlparse, parse_qs
+from tracker_util import frames, toggle, set_tip
 
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/toggle":
+        u = urlparse(self.path)
+        if u.path == "/toggle":
             toggle()
             self.send_response(204)
             self.end_headers()
             return
-
-        if self.path != "/stream":
+        if u.path == "/set":
+            q = parse_qs(u.query)
+            set_tip(int(q["tip"][0]), q["on"][0] == "1")
+            self.send_response(204)
+            self.end_headers()
+            return
+        if u.path != "/stream":
             return super().do_GET()
 
         if self.path != "/stream":
