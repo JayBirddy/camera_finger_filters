@@ -8,6 +8,14 @@
     #feed { flex: 0 0 70%; display: flex; align-items: center; justify-content: flex-start; }
     #feed img { width: 100%; max-height: 100vh; object-fit: contain; transform: scaleX(-1); }
     #panel { flex: 1; padding: 16px; border-left: 1px solid #333; }
+
+    .switch { position: relative; display: inline-block; width: 44px; height: 24px; vertical-align: middle; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #555; border-radius: 24px; cursor: pointer; transition: .2s; }
+  .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
+                    background: #fff; border-radius: 50%; transition: .2s; }
+  input:checked + .slider { background: #4caf50; }
+  input:checked + .slider::before { transform: translateX(20px); }
   </style>
 </head>
 <body>
@@ -16,7 +24,7 @@
     <label><input type="checkbox" checked data-tip="4"> Thumb</label><br>
     <label><input type="checkbox" checked data-tip="8"> Index</label><br>
     <label><input type="checkbox" checked data-tip="12"> Middle</label><br><br>
-    <button onclick="fetch('http://127.0.0.1:8000/toggle', {mode: 'no-cors'})">Toggle twist</button>
+    <label class="switch"><input type="checkbox" id="twist"><span class="slider"></span></label> Twist
   </div>
   <script>
     document.querySelectorAll("[data-tip]").forEach(cb =>
@@ -24,9 +32,14 @@
         fetch(`http://127.0.0.1:8000/set?tip=${cb.dataset.tip}&on=${cb.checked ? 1 : 0}`, {mode: "no-cors"})));
   </script>
   <script>
+    const tw = document.getElementById("twist");
+    const sendTwist = () =>
+      fetch(`http://127.0.0.1:8000/twist?on=${tw.checked ? 1 : 0}`, {mode: "no-cors"});
+    tw.addEventListener("change", sendTwist);
     addEventListener("keydown", e => {
-      if (e.key === "t") fetch("http://127.0.0.1:8000/toggle", {mode: "no-cors"});
+      if (e.key === "t") { tw.checked = !tw.checked; sendTwist(); }
     });
+    sendTwist();  // sync server with the switch on page load
   </script>
 </body>
 </html>
