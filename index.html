@@ -6,40 +6,104 @@
   <style>
     body { margin: 0; background: #000; display: flex; height: 100vh; color: #fff; font-family: sans-serif; }
     #feed { flex: 0 0 70%; display: flex; align-items: center; justify-content: flex-start; }
-    #feed img { width: 100%; max-height: 100vh; object-fit: contain; transform: scaleX(-1); }
+    #feed canvas { width: 100%; max-height: 100vh; object-fit: contain; transform: scaleX(-1); }
     #panel { flex: 1; padding: 16px; border-left: 1px solid #333; }
 
     .switch { position: relative; display: inline-block; width: 44px; height: 24px; vertical-align: middle; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .slider { position: absolute; inset: 0; background: #555; border-radius: 24px; cursor: pointer; transition: .2s; }
-  .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
-                    background: #fff; border-radius: 50%; transition: .2s; }
-  input:checked + .slider { background: #4caf50; }
-  input:checked + .slider::before { transform: translateX(20px); }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #555; border-radius: 24px; cursor: pointer; transition: .2s; }
+    .slider::before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
+                      background: #fff; border-radius: 50%; transition: .2s; }
+    input:checked + .slider { background: #4caf50; }
+    input:checked + .slider::before { transform: translateX(20px); }
   </style>
 </head>
 <body>
-  <div id="feed"><img src="http://127.0.0.1:8000/stream"></div>
+  <div id="feed"><canvas id="cv"></canvas></div>
   <div id="panel">
     <label><input type="checkbox" checked data-tip="4"> Thumb</label><br>
     <label><input type="checkbox" checked data-tip="8"> Index</label><br>
     <label><input type="checkbox" checked data-tip="12"> Middle</label><br><br>
+
     <label class="switch"><input type="checkbox" id="twist"><span class="slider"></span></label> Twist
+
+    <br><br>
+    <label><input type="radio" name="filter" value="none" checked> None</label><br>
+    <label><input type="radio" name="filter" value="grayscale"> Grayscale</label><br>
+    <label><input type="radio" name="filter" value="sepia"> Sepia</label>
   </div>
+
   <script>
-    document.querySelectorAll("[data-tip]").forEach(cb =>
-      cb.addEventListener("change", () =>
-        fetch(`http://127.0.0.1:8000/set?tip=${cb.dataset.tip}&on=${cb.checked ? 1 : 0}`, {mode: "no-cors"})));
-  </script>
-  <script>
+    const API = "http://127.0.0.1:8000";
+    const send = (path) => fetch(API + path, {mode: "no-cors"}).catch(() => {});
+
+    // ---- controls ----
+    const tips = document.querySelectorAll("[data-tip]");
+    const sendTip = cb => send(`/set?tip=${cb.dataset.tip}&on=${cb.checked ? 1 : 0}`);
+    tips.forEach(cb => cb.addEventListener("change", () => sendTip(cb)));
+
     const tw = document.getElementById("twist");
-    const sendTwist = () =>
-      fetch(`http://127.0.0.1:8000/twist?on=${tw.checked ? 1 : 0}`, {mode: "no-cors"});
+    const sendTwist = () => send(`/twist?on=${tw.checked ? 1 : 0}`);
     tw.addEventListener("change", sendTwist);
     addEventListener("keydown", e => {
       if (e.key === "t") { tw.checked = !tw.checked; sendTwist(); }
     });
-    sendTwist();  // sync server with the switch on page load
+
+    const filters = document.querySelectorAll('[name="filter"]');
+    const sendFilter = () => send(`/filter?name=${document.querySelector('[name="filter"]:checked').value}`);
+    filters.forEach(r => r.addEventListener("change", sendFilter));
+
+    const syncAll = () => { tips.forEach(sendTip); sendTwist(); sendFilter(); };
+
+    // ---- video: one request per frame, drawn to a canvas ----
+    const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+    async function loop() {
+      let seq = -1;
+      while (true) {
+        try {
+          const r = await fetch(`${API}/snapshot.jpg?after=${seq}&t=${Date.now()}`, {cache: "no-store"});
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          seq = +r.headers.get("X-Seq");
+          const bmp = await createImageBitmap(await r.blob());
+          if (cv.width !== bmp.width) { cv.width = bmp.width; cv.height = bmp.height; }
+          ctx.drawImage(bmp, 0, 0);
+          bmp.close();
+        } catch (e) {
+          console.error("[feed] frame fetch failed:", e.message);
+          await sleep(500);
+        }
+      }
+    }
+
+    // ---- diagnostics ----
+    let lastSeq = -1, stuck = 0;
+    setInterval(async () => {
+      let s;
+      try {
+        s = await (await fetch(`${API}/stats`)).json();
+      } catch {
+        stuck = 0;
+        return console.error("[feed] /stats unreachable: server down or crashed");
+      }
+      stuck = (!s.running || s.seq === lastSeq) ? stuck + 1 : 0;
+      const fps = s.seq - lastSeq;
+      lastSeq = s.seq;
+      if (stuck >= 3) { stuck = 0; console.warn("[feed] no new frames for 3s; resyncing controls"); syncAll(); return; }
+      if (!s.running) return console.warn("[feed] producer not running (idle or crashed)");
+      if (s.brightness < 8)
+        console.error(`[feed] camera frames are BLACK (brightness ${s.brightness})`);
+      else if (s.camera_age > 2)
+        console.error(`[feed] CAMERA: no new frames for ${s.camera_age.toFixed(1)}s (read failures: ${s.camera_fails}, restarts: ${s.camera_restarts})`);
+      else if (s.detect_age > 2)
+        console.error(`[feed] DETECTOR stalled for ${s.detect_age.toFixed(1)}s`);
+      else
+        console.log(`[feed] ok ${fps} fps, detect ${s.detect_ms} ms, brightness ${s.brightness}, hands ${s.hands}, camera restarts ${s.camera_restarts}`);
+    }, 1000);
+
+    syncAll();
+    loop();
   </script>
 </body>
 </html>
