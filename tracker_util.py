@@ -213,12 +213,21 @@ class Producer:
             self.brightness = float(img[::16, ::16].mean())  # ~0 means black frames
             img = img.copy()
             h, w = img.shape[:2]
+
+            # confirmed (locked) regions persist, with or without hands in view
+            for lp, name in list(cp.locked):
+                cp.apply_filter(img, lp, name)
+
+            # live polygon from the hands
+            pts = None
             hands = self.det.result
             if hands:
                 overlay = img.copy()
                 pts = draw_shape(img, overlay, hands, w, h)
                 img = cv2.addWeighted(overlay, ALPHA, img, 1 - ALPHA, 0)
                 cp.apply_filter(img, pts)
+            cp.last_pts = pts
+
             jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.quality])[1].tobytes()
             with self.cond:
                 self.jpg, self.seq = jpg, self.seq + 1
@@ -248,6 +257,7 @@ class Producer:
             "sent": self.sent,
             "send_ms": round(self.send_ms, 1),
             "hands": len(self.det.result),
+            "locked": len(cp.locked),
         }
 
 

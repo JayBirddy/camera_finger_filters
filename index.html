@@ -31,6 +31,15 @@
     <label><input type="radio" name="filter" value="none" checked> None</label><br>
     <label><input type="radio" name="filter" value="grayscale"> Grayscale</label><br>
     <label><input type="radio" name="filter" value="sepia"> Sepia</label>
+
+    <br><br>
+    <label class="switch"><input type="checkbox" id="voice"><span class="slider"></span></label> Voice
+    <div id="voicestat" style="margin-top:8px;font-size:13px;color:#aaa">off</div>
+    <div style="margin-top:8px;font-size:12px;color:#777">
+      Say: "grayscale", "sepia", "none", "lock", "undo", "clear"
+    </div>
+    <br>
+    <button id="clear">Clear locked regions</button>
   </div>
 
   <script>
@@ -54,6 +63,109 @@
     filters.forEach(r => r.addEventListener("change", sendFilter));
 
     const syncAll = () => { tips.forEach(sendTip); sendTwist(); sendFilter(); };
+
+    // ---- voice commands ----
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const voice = document.getElementById("voice"), vstat = document.getElementById("voicestat");
+    let rec = null, wantVoice = false, consumed = {}, actx = null;
+
+    const say = t => { vstat.textContent = t; };
+
+    function beep(ok) {
+      try {
+        actx = actx || new AudioContext();
+        if (actx.state === "suspended") actx.resume();
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.frequency.value = ok ? 880 : 220;
+        g.gain.value = 0.08;
+        o.connect(g); g.connect(actx.destination);
+        o.start(); o.stop(actx.currentTime + (ok ? 0.12 : 0.25));
+      } catch {}
+    }
+
+    async function act(path) {
+      try {
+        const j = await (await fetch(API + path)).json();
+        beep(j.ok);
+        say(`${j.ok ? "✓" : "✗"} ${j.msg} (${j.count} locked)`);
+      } catch {
+        beep(false);
+        say("✗ server unreachable");
+      }
+    }
+
+    function setFilter(name) {
+      document.querySelector(`[name="filter"][value="${name}"]`).checked = true;
+      sendFilter();
+      beep(true);
+      say(`filter: ${name}`);
+    }
+
+    const COMMANDS = [
+      [/\block\b/,              () => act("/lock")],
+      [/\bundo\b/,              () => act("/undo")],
+      [/\bclear\b/,             () => act("/clear")],
+      [/\bgr[ae]y\s?scale\b/,   () => setFilter("grayscale")],
+      [/\bsepia\b/,             () => setFilter("sepia")],
+      [/\b(none|off)\b/,        () => setFilter("none")],
+    ];
+
+    function startVoice() {
+      if (!SR) {
+        say("✗ speech recognition not supported (use Chrome or Safari)");
+        voice.checked = false; wantVoice = false;
+        return;
+      }
+      rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = "en-US";
+      consumed = {};
+
+      rec.onresult = e => {
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const text = e.results[i][0].transcript.toLowerCase();
+          // handle every command in the not-yet-consumed tail, earliest first
+          while (true) {
+            const done = consumed[i] || 0;
+            const tail = text.slice(done);
+            let best = null;
+            for (const [re, fn] of COMMANDS) {
+              const m = re.exec(tail);
+              if (m && (best === null || m.index < best.m.index)) best = {m, fn};
+            }
+            if (!best) break;
+            consumed[i] = done + best.m.index + best.m[0].length;
+            best.fn();
+          }
+        }
+      };
+      rec.onerror = e => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          wantVoice = false; voice.checked = false;
+          say("✗ microphone permission denied");
+        } else if (e.error !== "no-speech" && e.error !== "aborted") {
+          say("voice error: " + e.error);
+        }
+      };
+      rec.onend = () => {            // browsers end the session after silence; restart it
+        if (wantVoice) { consumed = {}; try { rec.start(); } catch {} }
+      };
+      try { rec.start(); say("listening…"); } catch (e) { say("✗ " + e.message); }
+    }
+
+    voice.addEventListener("change", () => {
+      wantVoice = voice.checked;
+      if (wantVoice) {
+        actx = actx || new AudioContext();   // created inside a user gesture
+        startVoice();
+      } else {
+        if (rec) rec.stop();
+        say("off");
+      }
+    });
+
+    document.getElementById("clear").addEventListener("click", () => act("/clear"));
 
     // ---- video: one request per frame, drawn to a canvas ----
     const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
@@ -99,7 +211,7 @@
       else if (s.detect_age > 2)
         console.error(`[feed] DETECTOR stalled for ${s.detect_age.toFixed(1)}s`);
       else
-        console.log(`[feed] ok ${fps} fps, detect ${s.detect_ms} ms, brightness ${s.brightness}, hands ${s.hands}, camera restarts ${s.camera_restarts}`);
+        console.log(`[feed] ok ${fps} fps, detect ${s.detect_ms} ms, brightness ${s.brightness}, hands ${s.hands}, locked ${s.locked}, camera restarts ${s.camera_restarts}`);
     }, 1000);
 
     syncAll();
