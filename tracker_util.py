@@ -2,6 +2,7 @@ import os
 import threading
 import time
 import urllib.request
+import sys
 
 os.environ["GLOG_minloglevel"] = "2"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
@@ -55,7 +56,12 @@ class Camera:
         threading.Thread(target=self._loop, args=(self.gen,), daemon=True).start()
 
     def _loop(self, gen):
-        cap = cv2.VideoCapture(self.cam, cv2.CAP_AVFOUNDATION)
+        backend = (cv2.CAP_AVFOUNDATION if sys.platform == "darwin"
+           else cv2.CAP_DSHOW if sys.platform == "win32"
+           else cv2.CAP_ANY)
+        cap = cv2.VideoCapture(self.cam, backend)
+        if not cap.isOpened():
+            print(f"camera {self.cam} failed to open (wrong index, in use, or blocked)", flush=True)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.size[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.size[1])
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
