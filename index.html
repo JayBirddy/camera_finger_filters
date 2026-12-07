@@ -7,7 +7,9 @@
     body { margin: 0; background: #000; display: flex; height: 100vh; color: #fff; font-family: sans-serif; }
     #feed { flex: 0 0 70%; display: flex; align-items: center; justify-content: flex-start; }
     #feed canvas { width: 100%; max-height: 100vh; object-fit: contain; transform: scaleX(-1); }
-    #panel { flex: 1; padding: 16px; border-left: 1px solid #333; }
+    #panel { flex: 1; min-width: 300px; padding: 16px; border-left: 1px solid #333;
+             overflow-y: auto; box-sizing: border-box; font-size: 13px; }
+    #panel h3 { margin: 18px 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #888; }
 
     .switch { position: relative; display: inline-block; width: 44px; height: 24px; vertical-align: middle; }
     .switch input { opacity: 0; width: 0; height: 0; }
@@ -16,6 +18,37 @@
                       background: #fff; border-radius: 50%; transition: .2s; }
     input:checked + .slider { background: #4caf50; }
     input:checked + .slider::before { transform: translateX(20px); }
+
+    button, select { background: #1c1c1c; color: #ddd; border: 1px solid #3a3a3a; border-radius: 5px;
+                     font: inherit; padding: 5px 9px; cursor: pointer; }
+    button:hover, select:hover { border-color: #666; }
+
+    /* presets */
+    #presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    #presets button.active { background: #2e6b31; border-color: #4caf50; color: #fff; }
+
+    /* filter stack */
+    .toolbar { display: flex; gap: 6px; }
+    .toolbar select { flex: 1; }
+    #stack .hint { color: #666; font-size: 12px; margin-top: 8px; }
+    .layer { border: 1px solid #333; border-radius: 6px; margin: 6px 0; background: #111; }
+    .layer.off .name { opacity: .4; }
+    .lhead { display: flex; align-items: center; gap: 4px; padding: 5px 6px; }
+    .lhead .name { flex: 1; cursor: pointer; user-select: none; }
+    .ico { background: none; border: 0; color: #999; padding: 2px 5px; font-size: 13px; }
+    .ico:hover { color: #fff; }
+    .lbody { display: none; padding: 4px 10px 8px; border-top: 1px solid #222; }
+    .layer.open .lbody { display: block; }
+
+    .row { display: grid; grid-template-columns: 40% 1fr 50px; align-items: center; gap: 6px;
+           margin: 4px 0; font-size: 12px; color: #bbb; }
+    .row.wide { grid-template-columns: 40% 1fr; }
+    .row input[type=range] { width: 100%; }
+    .row select { width: 100%; }
+    .row input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid #444; background: none; }
+    .val { text-align: right; color: #888; font-variant-numeric: tabular-nums; }
+    .stops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .stops button { padding: 1px 7px; }
   </style>
 </head>
 <body>
@@ -27,16 +60,22 @@
 
     <label class="switch"><input type="checkbox" id="twist"><span class="slider"></span></label> Twist
 
-    <br><br>
-    <label><input type="radio" name="filter" value="none" checked> None</label><br>
-    <label><input type="radio" name="filter" value="grayscale"> Grayscale</label><br>
-    <label><input type="radio" name="filter" value="sepia"> Sepia</label>
+    <h3>Presets</h3>
+    <div id="presets"></div>
 
-    <br><br>
+    <h3>Filters</h3>
+    <div class="toolbar">
+      <select id="addfilter"></select>
+      <button id="clearchain">Clear filters</button>
+    </div>
+    <div id="stack"></div>
+
+    <h3>Voice</h3>
     <label class="switch"><input type="checkbox" id="voice"><span class="slider"></span></label> Voice
     <div id="voicestat" style="margin-top:8px;font-size:13px;color:#aaa">off</div>
     <div style="margin-top:8px;font-size:12px;color:#777">
-      Say: "grayscale", "sepia", "none", "lock", "undo", "clear"
+      Say a preset ("vaporwave", "vhs", "hyperpop", "glitch"...), a filter ("grayscale", "sepia",
+      "mosaic", "raindrops"), or "none", "lock", "undo", "clear"
     </div>
     <br>
     <button id="clear">Clear locked regions</button>
@@ -55,14 +94,313 @@
     const sendTwist = () => send(`/twist?on=${tw.checked ? 1 : 0}`);
     tw.addEventListener("change", sendTwist);
     addEventListener("keydown", e => {
-      if (e.key === "t") { tw.checked = !tw.checked; sendTwist(); }
+      if (e.key === "t" && e.target.tagName !== "SELECT") { tw.checked = !tw.checked; sendTwist(); }
     });
 
-    const filters = document.querySelectorAll('[name="filter"]');
-    const sendFilter = () => send(`/filter?name=${document.querySelector('[name="filter"]:checked').value}`);
-    filters.forEach(r => r.addEventListener("change", sendFilter));
+    // ================= filter catalog =================
+    // Every filter in control_panel.FILTERS, with the parameters the UI exposes.
+    // Param keys and defaults mirror the Python signatures. Sizes marked "frac" are fractions of frame width.
+    const N     = (k, label, min, max, step, def) => ({k, label, type: "num", min, max, step, def});
+    const SEL   = (k, label, opts, def)           => ({k, label, type: "sel", opts, def});
+    const COL   = (k, label, def)                 => ({k, label, type: "color", def});
+    const R2    = (k, label, min, max, step, def) => ({k, label, type: "range2", min, max, step, def});
+    const STOPS = (k, label, def)                 => ({k, label, type: "stops", def});
 
-    const syncAll = () => { tips.forEach(sendTip); sendTwist(); sendFilter(); };
+    const CATALOG = {
+      // color
+      grayscale:    {label: "Grayscale", group: "Color", params: [N("strength", "Strength", 0, 1, .05, 1)]},
+      sepia:        {label: "Sepia", group: "Color", params: [N("strength", "Strength", 0, 1, .05, 1)]},
+      gradient_map: {label: "Gradient map", group: "Color", params: [
+        STOPS("stops", "Colors (dark → light)", [[64, 13, 115], [255, 64, 179], [51, 242, 255]]),
+        N("strength", "Strength", 0, 1, .05, 1)]},
+      split_tone:   {label: "Split tone", group: "Color", params: [
+        COL("shadow", "Shadow color", [0, 217, 204]),
+        COL("highlight", "Highlight color", [255, 26, 204]),
+        N("strength", "Strength", 0, 1, .05, .45),
+        N("low", "Shadow cutoff", 0, 1, .05, .2),
+        N("high", "Highlight cutoff", 0, 1, .05, .8)]},
+      saturation:   {label: "Saturation", group: "Color", params: [N("amount", "Amount", 0, 3, .05, 1.5)]},
+      // retro
+      pixelate:     {label: "Pixelate", group: "Retro", params: [N("block", "Block size (px)", 1, 32, 1, 3)]},
+      dither:       {label: "Dither", group: "Retro", params: [
+        N("levels", "Color levels", 2, 16, 1, 4),
+        N("block", "Block size (px)", 1, 16, 1, 4)]},
+      scanlines:    {label: "Scanlines", group: "Retro", params: [
+        N("period", "Line spacing", 2, 12, 1, 3),
+        N("thickness", "Thickness", 1, 6, 1, 1),
+        N("darkness", "Darkness", 0, 1, .05, .3),
+        N("offset", "Offset", 0, 11, 1, 0),
+        N("speed", "Scroll speed", 0, 8, .5, 0)]},
+      vignette:     {label: "Vignette", group: "Retro", params: [N("strength", "Strength", 0, 1, .05, .45)]},
+      // glow & detail
+      sharpen:      {label: "Sharpen", group: "Glow & detail", params: [
+        N("radius", "Radius (px)", .5, 40, .5, 2),
+        N("amount", "Amount", 0, 5, .1, 1)]},
+      bloom:        {label: "Bloom", group: "Glow & detail", params: [
+        N("threshold", "Threshold", 0, .95, .05, .7),
+        N("sigma", "Spread", .001, .06, .001, .02),
+        N("strength", "Strength", 0, 1.5, .05, .6),
+        SEL("mode", "Blend", ["screen", "add"], "screen")]},
+      chroma_blur:  {label: "Color smear (VHS)", group: "Glow & detail", params: [
+        N("sigma", "Smear width", .002, .05, .0005, .0125),
+        N("desat", "Color kept", 0, 1, .05, .8)]},
+      edges:        {label: "Edge glow", group: "Glow & detail", params: [
+        COL("color", "Color", [26, 230, 255]),
+        N("strength", "Strength", 0, 3, .1, 1),
+        N("blur", "Pre-blur", 0, 4, .1, 1)]},
+      // film
+      grain:        {label: "Grain", group: "Film", params: [
+        N("amount", "Amount", 0, .3, .005, .05),
+        N("size", "Coarseness", 0, 3, .1, .6)]},
+      dust:         {label: "Dust specks", group: "Film", params: [
+        N("count", "Specks per frame", 0, 100, 1, 12),
+        R2("opacity", "Opacity", 0, 1, .05, [.15, .35]),
+        N("size", "Max size (px)", 1, 6, 1, 2)]},
+      flicker:      {label: "Flicker", group: "Film", params: [
+        N("amount", "Jitter", 0, .3, .005, .03),
+        N("dip_chance", "Dip chance", 0, 1, .01, 0),
+        R2("dip_range", "Dip brightness", 0, 1, .05, [.4, .7])]},
+      // lens
+      ghost:        {label: "Ghost", group: "Lens", params: [
+        N("shift", "Shift (frac)", -.1, .1, .0005, .025),
+        N("mix", "Mix", 0, 1, .05, .4),
+        SEL("channel", "Channel", ["r", "g", "b"], "r")]},
+      chromatic_aberration: {label: "Chromatic aberration", group: "Lens", params: [
+        N("linear", "Overall split", 0, .03, .0005, .002),
+        N("quad", "Edge split", 0, .08, .001, .012),
+        N("fringe_blur", "Fringe blur", 0, 6, .1, 1.5)]},
+      // warp
+      wave:         {label: "Wave", group: "Warp", params: [
+        N("amplitude", "Amplitude (frac)", 0, .1, .0005, .0125),
+        N("frequency", "Frequency", 0, 20, .1, 3),
+        N("speed", "Drift speed", -.2, .2, .005, .02)]},
+      ripples:      {label: "Raindrops", group: "Warp", params: [
+        N("drops", "Drops", 1, 30, 1, 12),
+        N("amplitude", "Strength", 0, 3, .1, 1),
+        N("speed", "Ring speed", 0, 3, .1, 1),
+        N("wobble", "Wobble (frac)", 0, .03, .001, .004)]},
+      // glitch
+      glitch_slabs: {label: "Glitch slabs", group: "Glitch", params: [
+        N("count", "Max slabs", 1, 15, 1, 5),
+        N("min_shift", "Min shift (frac)", 0, .3, .001, .03),
+        N("max_shift", "Max shift (frac)", 0, .3, .001, .15),
+        N("min_height", "Min height (frac)", .002, .3, .001, .025),
+        N("max_height", "Max height (frac)", .002, .3, .001, .125)]},
+      pixel_sort:   {label: "Pixel sort", group: "Glitch", params: [
+        N("bands", "Max bands", 1, 15, 1, 5),
+        N("band_height", "Band height (px)", 2, 40, 1, 10),
+        R2("threshold", "Brightness cutoff", 0, 1, .05, [.45, .65])]},
+      mosaic:       {label: "Mosaic", group: "Glitch", params: [
+        N("cell_area", "Cell area (px²)", 100, 10000, 100, 1000),
+        N("strength", "Strength", 0, 1, .05, 1)]},
+    };
+
+    // High-level looks = ordered chains of the filters above (same as control_panel.PRESETS).
+    // Params left out fall back to the catalog default.
+    const PRESETS = {
+      vaporwave: {label: "Vaporwave", chain: [
+        ["gradient_map", {stops: [[64, 13, 115], [255, 64, 179], [51, 242, 255]]}],
+        ["ghost", {shift: .025, mix: .4, channel: "r"}],
+        ["wave", {amplitude: .0125, frequency: 3, speed: .02}],
+        ["pixelate", {block: 3}],
+        ["scanlines", {period: 3, thickness: 1, darkness: .3, offset: 2}]]},
+      crt_8bit: {label: "CRT 8-bit", chain: [
+        ["dither", {levels: 4, block: 4}],
+        ["scanlines", {period: 2, thickness: 1, darkness: .3, offset: 1}],
+        ["bloom", {threshold: .5, sigma: .005, strength: .4, mode: "add"}]]},
+      vhs: {label: "VHS", chain: [
+        ["chroma_blur", {sigma: .0125, desat: .8}],
+        ["glitch_slabs", {count: 8, min_shift: .002, max_shift: .03, min_height: .004, max_height: .02}]]},
+      vintage_film: {label: "Vintage film", chain: [
+        ["sepia", {}],
+        ["grain", {amount: .05, size: .6}],
+        ["vignette", {strength: .45}],
+        ["dust", {count: 12}],
+        ["flicker", {amount: .03}]]},
+      hyperpop: {label: "Hyperpop", chain: [
+        ["split_tone", {shadow: [0, 217, 204], highlight: [255, 26, 204], strength: .45}],
+        ["saturation", {amount: 1.7}],
+        ["sharpen", {radius: 2, amount: 2.5}],
+        ["glitch_slabs", {count: 5}],
+        ["chromatic_aberration", {linear: .01, quad: .03, fringe_blur: 0}],
+        ["scanlines", {period: 3, thickness: 1, darkness: .25, offset: 0}]]},
+      holographic: {label: "Holographic", chain: [
+        ["gradient_map", {stops: [[0, 0, 0], [5, 43, 48]], strength: .8}],
+        ["edges", {color: [26, 230, 255], strength: 1, blur: 1}],
+        ["scanlines", {period: 4, thickness: 2, darkness: .35, speed: 2}],
+        ["flicker", {amount: .05, dip_chance: .08, dip_range: [.4, .7]}]]},
+      hdr_future: {label: "HDR future", chain: [
+        ["sharpen", {radius: 20, amount: 1}],
+        ["saturation", {amount: 1.35}],
+        ["split_tone", {shadow: [80, 100, 160], highlight: [255, 200, 140], strength: .1}],
+        ["bloom", {threshold: .7, sigma: .02, strength: .6, mode: "screen"}],
+        ["sharpen", {radius: 1.5, amount: 1}]]},
+      glitch: {label: "Glitch", chain: [
+        ["glitch_slabs", {count: 6}],
+        ["pixel_sort", {bands: 5, band_height: 10, threshold: [.45, .65]}]]},
+    };
+
+    // ================= filter stack state =================
+    const MAX_LAYERS = 16;                    // matches control_panel.MAX_CHAIN
+    let layers = [], nextId = 1, activePreset = null;
+    const clone = v => JSON.parse(JSON.stringify(v));
+
+    function makeLayer(name, overrides = {}, open = false) {
+      const params = {};
+      for (const p of CATALOG[name].params) params[p.k] = clone(overrides[p.k] !== undefined ? overrides[p.k] : p.def);
+      return {id: nextId++, name, params, enabled: true, open};
+    }
+
+    // send only enabled layers, in order
+    const chainPayload = () => layers.filter(l => l.enabled).map(l => [l.name, l.params]);
+    const sendChain = () => send("/chain?json=" + encodeURIComponent(JSON.stringify(chainPayload())));
+    let chainTimer = null;
+    function queueChain() {                   // throttle slider drags
+      if (chainTimer) return;
+      chainTimer = setTimeout(() => { chainTimer = null; sendChain(); }, 50);
+    }
+    function touched() {                      // any manual edit means it's no longer a pure preset
+      activePreset = null;
+      markPreset();
+      queueChain();
+    }
+
+    function setChain(items, preset = null) {
+      layers = items.map(([n, o]) => makeLayer(n, o));
+      activePreset = preset;
+      renderStack(); markPreset(); sendChain();
+    }
+
+    // ---- tiny DOM helper ----
+    function h(tag, props = {}, ...kids) {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === "class") e.className = v;
+        else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+        else if (k === "checked" || k === "value") e[k] = v;
+        else e.setAttribute(k, v);
+      }
+      kids.flat().forEach(c => e.append(c));
+      return e;
+    }
+    const dec = s => (String(s).split(".")[1] || "").length;
+    const fmt = (v, step) => (+v).toFixed(dec(step));
+    const hex2rgb = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16));
+    const rgb2hex = c => "#" + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+
+    // ---- parameter controls ----
+    function slider(p, label, get, set) {
+      const val = h("span", {class: "val"}, fmt(get(), p.step));
+      const inp = h("input", {type: "range", min: p.min, max: p.max, step: p.step, value: get(),
+        oninput: e => { const v = +e.target.value; set(v); val.textContent = fmt(v, p.step); touched(); }});
+      return h("label", {class: "row"}, h("span", {}, label), inp, val);
+    }
+
+    function control(l, p) {
+      const P = l.params;
+      if (p.type === "num")
+        return slider(p, p.label, () => P[p.k], v => { P[p.k] = v; });
+      if (p.type === "range2")
+        return h("div", {}, slider(p, p.label + " min", () => P[p.k][0], v => { P[p.k][0] = v; }),
+                            slider(p, p.label + " max", () => P[p.k][1], v => { P[p.k][1] = v; }));
+      if (p.type === "sel") {
+        const sel = h("select", {onchange: e => { P[p.k] = e.target.value; touched(); }},
+                      p.opts.map(o => h("option", {value: o}, o)));
+        sel.value = P[p.k];
+        return h("label", {class: "row wide"}, h("span", {}, p.label), sel);
+      }
+      if (p.type === "color")
+        return h("label", {class: "row wide"}, h("span", {}, p.label),
+          h("input", {type: "color", value: rgb2hex(P[p.k]),
+            oninput: e => { P[p.k] = hex2rgb(e.target.value); touched(); }}));
+      if (p.type === "stops") {
+        const box = h("div", {class: "stops"});
+        const draw = () => {
+          box.innerHTML = "";
+          P[p.k].forEach((c, i) => box.append(h("input", {type: "color", value: rgb2hex(c),
+            oninput: e => { P[p.k][i] = hex2rgb(e.target.value); touched(); }})));
+          box.append(h("button", {title: "Add color", onclick: () => {
+            if (P[p.k].length >= 6) return;
+            P[p.k].push(clone(P[p.k][P[p.k].length - 1])); draw(); touched();
+          }}, "+"));
+          box.append(h("button", {title: "Remove color", onclick: () => {
+            if (P[p.k].length <= 2) return;
+            P[p.k].pop(); draw(); touched();
+          }}, "−"));
+        };
+        draw();
+        return h("div", {class: "row wide"}, h("span", {}, p.label), box);
+      }
+    }
+
+    // ---- layer cards ----
+    function move(i, d) {
+      const j = i + d;
+      if (j < 0 || j >= layers.length) return;
+      [layers[i], layers[j]] = [layers[j], layers[i]];
+      renderStack(); touched();
+    }
+
+    function layerEl(l, i) {
+      const def = CATALOG[l.name];
+      const wrap = h("div", {class: "layer" + (l.open ? " open" : "") + (l.enabled ? "" : " off")});
+      const chev = h("button", {class: "ico", title: "Show parameters"}, l.open ? "▾" : "▸");
+      const toggleOpen = () => {
+        l.open = !l.open;
+        wrap.classList.toggle("open", l.open);
+        chev.textContent = l.open ? "▾" : "▸";
+      };
+      chev.addEventListener("click", toggleOpen);
+      const en = h("input", {type: "checkbox", checked: l.enabled, title: "Enable / disable",
+        onchange: e => { l.enabled = e.target.checked; wrap.classList.toggle("off", !l.enabled); touched(); }});
+      const name = h("span", {class: "name", onclick: toggleOpen}, def.label);
+      wrap.append(
+        h("div", {class: "lhead"}, chev, en, name,
+          h("button", {class: "ico", title: "Move up", onclick: () => move(i, -1)}, "▲"),
+          h("button", {class: "ico", title: "Move down", onclick: () => move(i, 1)}, "▼"),
+          h("button", {class: "ico", title: "Remove", onclick: () => {
+            layers.splice(i, 1); renderStack(); touched();
+          }}, "✕")),
+        h("div", {class: "lbody"}, def.params.map(p => control(l, p))));
+      return wrap;
+    }
+
+    const stackEl = document.getElementById("stack");
+    function renderStack() {
+      stackEl.innerHTML = "";
+      if (!layers.length) {
+        stackEl.append(h("div", {class: "hint"}, "No filters. Pick a preset or add one above."));
+        return;
+      }
+      layers.forEach((l, i) => stackEl.append(layerEl(l, i)));
+    }
+
+    // ---- presets + add-filter dropdown ----
+    const presetsEl = document.getElementById("presets");
+    for (const [key, pr] of Object.entries(PRESETS))
+      presetsEl.append(h("button", {"data-preset": key, onclick: () => setChain(pr.chain, key)}, pr.label));
+    function markPreset() {
+      presetsEl.querySelectorAll("button").forEach(b =>
+        b.classList.toggle("active", b.dataset.preset === activePreset));
+    }
+
+    const addSel = document.getElementById("addfilter");
+    addSel.append(h("option", {value: ""}, "+ Add filter…"));
+    const groups = {};
+    for (const [key, f] of Object.entries(CATALOG)) {
+      if (!groups[f.group]) { groups[f.group] = h("optgroup", {label: f.group}); addSel.append(groups[f.group]); }
+      groups[f.group].append(h("option", {value: key}, f.label));
+    }
+    addSel.addEventListener("change", () => {
+      if (addSel.value && layers.length < MAX_LAYERS) {
+        layers.push(makeLayer(addSel.value, {}, true));
+        renderStack(); touched();
+      }
+      addSel.value = "";
+    });
+    document.getElementById("clearchain").addEventListener("click", () => setChain([]));
+
+    const syncAll = () => { tips.forEach(sendTip); sendTwist(); sendChain(); };
 
     // ---- voice commands ----
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -94,20 +432,40 @@
       }
     }
 
-    function setFilter(name) {
-      document.querySelector(`[name="filter"][value="${name}"]`).checked = true;
-      sendFilter();
-      beep(true);
-      say(`filter: ${name}`);
+    function voicePreset(key) {
+      setChain(PRESETS[key].chain, key);
+      beep(true); say(`preset: ${PRESETS[key].label}`);
+    }
+    function voiceFilter(name) {
+      setChain([[name, {}]]);
+      layers[0].open = true; renderStack();
+      beep(true); say(`filter: ${CATALOG[name].label}`);
+    }
+    function voiceNone() {
+      setChain([]);
+      beep(true); say("filters cleared");
     }
 
     const COMMANDS = [
-      [/\block\b/,              () => act("/lock")],
-      [/\bundo\b/,              () => act("/undo")],
-      [/\bclear\b/,             () => act("/clear")],
-      [/\bgr[ae]y\s?scale\b/,   () => setFilter("grayscale")],
-      [/\bsepia\b/,             () => setFilter("sepia")],
-      [/\b(none|off)\b/,        () => setFilter("none")],
+      [/\block\b/,                          () => act("/lock")],
+      [/\bundo\b/,                          () => act("/undo")],
+      [/\bclear\b/,                         () => act("/clear")],
+      // presets
+      [/\bvapou?r\s?wave\b/,                () => voicePreset("vaporwave")],
+      [/\b(crt|8[\s-]?bit|eight[\s-]?bit)\b/, () => voicePreset("crt_8bit")],
+      [/\bvhs\b/,                           () => voicePreset("vhs")],
+      [/\bvintage\b/,                       () => voicePreset("vintage_film")],
+      [/\bhyper\s?pop\b/,                   () => voicePreset("hyperpop")],
+      [/\bholo(graphic|gram)?\b/,           () => voicePreset("holographic")],
+      [/\bhdr\b/,                           () => voicePreset("hdr_future")],
+      [/\bglitch\b/,                        () => voicePreset("glitch")],
+      // single filters
+      [/\bgr[ae]y\s?scale\b/,               () => voiceFilter("grayscale")],
+      [/\bsepia\b/,                         () => voiceFilter("sepia")],
+      [/\bmosaic\b/,                        () => voiceFilter("mosaic")],
+      [/\b(rain\s?drops?|ripples?)\b/,      () => voiceFilter("ripples")],
+      [/\bchromatic\b/,                     () => voiceFilter("chromatic_aberration")],
+      [/\b(none|off)\b/,                    () => voiceNone()],
     ];
 
     function startVoice() {
@@ -214,6 +572,7 @@
         console.log(`[feed] ok ${fps} fps, detect ${s.detect_ms} ms, brightness ${s.brightness}, hands ${s.hands}, locked ${s.locked}, camera restarts ${s.camera_restarts}`);
     }, 1000);
 
+    renderStack();
     syncAll();
     loop();
   </script>
