@@ -54,9 +54,9 @@
 <body>
   <div id="feed"><canvas id="cv"></canvas></div>
   <div id="panel">
-    <label><input type="checkbox" checked data-tip="4"> Thumb</label><br>
-    <label><input type="checkbox" checked data-tip="8"> Index</label><br>
-    <label><input type="checkbox" checked data-tip="12"> Middle</label><br><br>
+    <label><input type="checkbox" data-tip="4" autocomplete="off"> Thumb</label><br>
+    <label><input type="checkbox" checked data-tip="8" autocomplete="off"> Index</label><br>
+    <label><input type="checkbox" data-tip="12" autocomplete="off"> Middle</label><br><br>
 
     <label class="switch"><input type="checkbox" id="twist"><span class="slider"></span></label> Twist
 
@@ -70,6 +70,8 @@
     </div>
     <div id="stack"></div>
 
+    <label class="switch"><input type="checkbox" id="pinch" checked autocomplete="off"><span class="slider"></span></label> Pinch to lock
+
     <h3>Voice</h3>
     <label class="switch"><input type="checkbox" id="voice"><span class="slider"></span></label> Voice
     <div id="voicestat" style="margin-top:8px;font-size:13px;color:#aaa">off</div>
@@ -78,6 +80,7 @@
       "mosaic", "raindrops"), or "none", "lock", "undo", "clear"
     </div>
     <br>
+    <button id="undo">Undo last lock</button>
     <button id="clear">Clear locked regions</button>
   </div>
 
@@ -96,6 +99,10 @@
     addEventListener("keydown", e => {
       if (e.key === "t" && e.target.tagName !== "SELECT") { tw.checked = !tw.checked; sendTwist(); }
     });
+
+    const pinch = document.getElementById("pinch");
+    const sendPinch = () => send(`/pinch?on=${pinch.checked ? 1 : 0}`);
+    pinch.addEventListener("change", sendPinch);
 
     // ================= filter catalog =================
     // Every filter in control_panel.FILTERS, with the parameters the UI exposes.
@@ -400,7 +407,7 @@
     });
     document.getElementById("clearchain").addEventListener("click", () => setChain([]));
 
-    const syncAll = () => { tips.forEach(sendTip); sendTwist(); sendChain(); };
+    const syncAll = () => { tips.forEach(sendTip); sendTwist(); sendChain(); sendPinch(); };
 
     // ---- voice commands ----
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -524,6 +531,10 @@
     });
 
     document.getElementById("clear").addEventListener("click", () => act("/clear"));
+    document.getElementById("undo").addEventListener("click", () => act("/undo"));
+    addEventListener("keydown", e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); act("/undo"); }
+    });
 
     // ---- video: one request per frame, drawn to a canvas ----
     const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
@@ -548,7 +559,7 @@
     }
 
     // ---- diagnostics ----
-    let lastSeq = -1, stuck = 0;
+    let lastSeq = -1, stuck = 0; let lastEv = null;
     setInterval(async () => {
       let s;
       try {
@@ -556,6 +567,13 @@
       } catch {
         stuck = 0;
         return console.error("[feed] /stats unreachable: server down or crashed");
+      }
+      if (s.event) {
+        if (lastEv !== null && s.event.id !== lastEv) {
+          beep(s.event.ok);
+          say(`${s.event.ok ? "✓" : "✗"} ${s.event.msg} (${s.locked} locked)`);
+        }
+        lastEv = s.event.id;
       }
       stuck = (!s.running || s.seq === lastSeq) ? stuck + 1 : 0;
       const fps = s.seq - lastSeq;

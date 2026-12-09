@@ -7,10 +7,11 @@ from urllib.parse import urlparse, parse_qs
 import cv2
 import numpy as np
 from scipy.spatial import cKDTree  # only used by the mosaic filter
+import time
 
 # --- control panel state (read by tracker_util) ---
 twist = False                            # True folds the polygon into a bowtie
-enabled = {4: True, 8: True, 12: True}   # thumb, index, middle fingertips
+enabled = {4: False, 8: True, 12: False} # thumb, index, middle fingertips   # thumb, index, middle fingertips
 chain = []                               # live filter chain: [(filter_name, params), ...]; [] = no filter
 filter_name = "none"                     # "none" when chain is empty, else "custom" (kept for older code)
 MAX_CHAIN = 16
@@ -20,6 +21,19 @@ frame_t = 0                              # frame counter; the producer bumps thi
 last_pts = None   # newest live polygon (set by the producer each frame)
 locked = []       # confirmed regions: [(pts, chain), ...]
 MAX_LOCKED = 8
+
+pinch_enabled = True
+event = {"id": 0, "ok": True, "msg": ""}   # last gesture result; the page watches this to beep
+flash_until = 0.0                          # producer outlines the newest locked region until then
+
+def set_pinch(on):
+    global pinch_enabled
+    pinch_enabled = on
+
+
+def note(ok, msg):
+    global event
+    event = {"id": event["id"] + 1, "ok": ok, "msg": msg}
 
 
 # --- filters constants ---
@@ -566,15 +580,17 @@ def set_filter(name, params=None):
 
 
 # --- lock / undo / clear (voice commands) ---
-def lock():
-    pts = last_pts
+def lock(pts=None):
+    global flash_until
+    pts = last_pts if pts is None else pts
     if not chain:
         return False, "pick a filter first"
     if pts is None or len(pts) < 3:
         return False, "no polygon visible"
     if len(locked) >= MAX_LOCKED:
         return False, f"limit of {MAX_LOCKED} regions reached"
-    locked.append((pts.copy(), list(chain)))  # second item is a chain; apply_filter accepts it
+    locked.append((pts.copy(), list(chain)))
+    flash_until = time.time() + 0.4
     label = chain[0][0] if len(chain) == 1 else f"{len(chain)}-filter"
     return True, f"locked {label} region"
 
@@ -620,6 +636,8 @@ def handle(handler):
             set_filter(q["name"][0])
         elif u.path == "/chain":
             set_chain(json.loads(q["json"][0]))
+        elif u.path == "/pinch":
+            set_pinch(q["on"][0] == "1")
         else:
             return False
     except (KeyError, ValueError, TypeError):
