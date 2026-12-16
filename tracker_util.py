@@ -100,7 +100,7 @@ class Camera:
 
 # detector
 class Detector:
-    def __init__(self, camera, det_width=480, max_hz=60):
+    def __init__(self, camera, det_width=480, max_hz=30):
         self.camera, self.det_width = camera, det_width
         self.period = 1 / max_hz
         self.result, self.running = [], True

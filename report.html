@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hand-Tracked Polygon Filters</title>
+<style>
+body{font:17px/1.6 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a}
+h1,h2{line-height:1.2}h2{margin-top:2.2rem;border-bottom:1px solid #ddd;padding-bottom:.2rem}
+code,pre{background:#f4f4f4;border-radius:4px}code{padding:.1rem .3rem}pre{padding:.8rem;overflow:auto}
+table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}
+.todo{background:#fff3b0;padding:0 .25rem}
+@media(prefers-color-scheme:dark){body{background:#151515;color:#eee}code,pre{background:#262626}td,th{border-color:#444}.todo{color:#000}}
+</style></head><body>
+
+<h1>Hand-Tracked Polygon Filters</h1>
+<p><b>Team: Jayden Chen, Julian Grijalva</b>
+
+<br>
+<b>Course: CSCI 0452 Image Processing 2026 </b><br>
+<a href="index.html">Live demo</a> (needs a webcam; all processing stays in your browser) ·
+<a href="https://github.com/JayBirddy/camera_finger_filters">Repository</a></p>
+
+<h2>1. Introduction</h2>
+<p><b>Goal.</b> A webcam page where the user's fingertips define a region (polygon or
+    rectangle) in the live video, and image filters are applied only inside that region.
+    A pinch gesture, a voice command or a button "locks" the region so the filter persists
+    while the hands are free.</p>
+
+<p><b>Motivation.</b> The project combines real-time computer vision (hand landmark
+    detection), image processing (convolution, colour mapping, geometric distortion) and
+    interaction design into a dynamic artistic implemention with built-in avenues for user
+    creativity.</p>
+
+<h2>2. Methods</h2>
+<h3>2.1 Pipeline</h3>
+<pre>camera → HandLandmarker (21 pts/hand) → ShapeTracker → polygon P
+       → filter chain on bbox(P), clipped to P → canvas
+PinchLock / voice / button → store (P, chain) in locked[]</pre>
+<p>Everything runs client-side (static files, GitHub Pages).
+    An earlier version used Python/OpenCV with a Flask server streaming MJPEG;
+    it was dropped because Pages has no backend and the stream stalled under load.</p>
+
+<h3>2.2 Fingertip polygon (<code>tracker_util.py</code>)</h3>
+<ul>
+<li>Tracked tips: thumb (4), index (8), middle (12), toggled by checkboxes. Hands are sorted by wrist x
+    so slots are stable.</li>
+<li><b>Rectangle mode.</b> If exactly one tip type is enabled and two points exist, they are opposite
+    corners of an axis-aligned rectangle.</li>
+<li><b>Twist.</b> Reverses one hand's vertex order, turning a square into a bow-tie (two triangles).</li>
+<li><b>Robustness.</b> The detector input is padded with 15% black border so hands partly off-screen
+    are still found; landmarks are mapped back. Off-screen tips are clamped to the edge and held with
+    exponential smoothing.</li>
+</ul>
+
+<h3>2.3 Locking</h3>
+<p>Pinch = thumb–index gap / palm width &lt; 0.30 (release &gt; 0.50) on both hands for 0.15s. Because closing the hands distorts the shape, the polygon from 0.40s earlier is locked. Undo (button, Ctrl/Cmd+Z) pops the last region.</p>
+
+<h3>2.4 Filters (<code>control_panel.py</code>)</h3>
+<p>23 filters operate on float RGB arrays over the polygon's bounding box:
+    grayscale, sepia, gradient map, split tone, saturation, pixelate, dither, scanlines,
+    vignette, sharpen, bloom, chroma blur, edges, grain, dust, flicker, ghost, chromatic aberration,
+    wave, ripples, glitch slabs, pixel sort, mosaic (Voronoi). Gaussian blur is approximated by three
+    box blurs. Randomness uses a seeded <code>mulberry32</code> so effects are stable between frames;
+    animated filters take the frame counter. Filters stack in order; 8 presets (vaporwave, CRT, VHS, …)
+    are preset chains.</p>
+
+<h3>2.5 Interface</h3>
+<p>Video fills the left 70%; the right panel has finger checkboxes, twist, mirror, opacity,
+    filter stack (enable, reorder, remove, per-filter parameters), presets, lock / undo / clear,
+    pinch toggle, and voice toggle. Voice commands include "lock", "undo", "clear".</p>
+
+<h2>3. Results</h2>
+
+<p>Rectangle bordering</p>
+<img src="assets/demo_3.gif" alt="rectangle bordering demo">
+
+<p>Multi-point bordering</p>
+<img src="assets/demo_4.gif" alt="mult-point bordering demo">
+
+<p>Locking mechanic</p>
+<img src="assets/demo_2.gif" alt="locking mechanism demo">
+
+<p><b>Failure cases.</b> (1) Fast hand motion or motion blur drops landmarks; the hold timer bridges
+    only short gaps. (2) Overlapping hands swap detection IDs, producing a crossed polygon. (3) Heavy
+    filters (pixel sort, mosaic) on a large region reduce fps because they run on the CPU in JavaScript.
+     (4) Pinch distance is normalised by palm width, which degrades when the palm is edge-on.</p>
+
+<p>Finger detection relies on hand being viably present within the camera window.</p>
+<img src="assets/demo_1.gif" alt="finger border threshold for failure demo">
+
+<h2>4. Accessibility</h2>
+<p>The interface assumes two mobile hands and a camera, which excludes some users.
+    Mitigations already in place: voice commands and buttons duplicate every gesture
+    (including lock/undo); per-finger toggles allow one-handed or fewer-finger use
+    (e.g. rectangle from one finger type); thresholds are in <code>CFG</code>. Gaps: no
+    keyboard-only way to define a region, voice is Chrome/Safari only and English only,
+    and some filters (flicker, strobe-like effects) could affect photosensitive users.
+    Planned: arrow-key/mouse region fallback, a "reduce motion" switch that disables animated filters.</p>
+
+<h2>5. Ethical implications</h2>
+<ul>
+<li><b>Privacy.</b> Video is processed locally; nothing is uploaded or stored. The page requests
+    camera permission explicitly and has a stop button. The MediaPipe model and library are downloaded
+    from a CDN, so the CDN sees the visitor's IP.</li>
+<li><b>Image manipulation.</b> Filters that alter a live feed can be used to hide or distort content.
+    The tool is intended for creative use and is not for scientific or evidentiary images; the effects
+    are visibly artistic, not photorealistic edits.</li>
+<li><b>Bias.</b> Hand detectors perform unevenly across skin tones, hand sizes and limb differences;
+    we have not audited this.</li>
+</ul>
+
+<h2>6. Schedule</h2>
+<table><tr><th>Week</th><th>Proposed</th><th>Actual</th></tr>
+<tr><td>[1]</td><td>Implement Finger tracking and confirm good calibration and coherent baseline visuals</td>
+    <td>website structure and hand detection testing. Infrastructure setup.</td></tr>
+<tr><td>[2]</td><td>Filter implementations and integration (baseline: basic polygons, no overlap)</td>
+    <td>MediaPipe polygons, control panel. Concurrent filter work; both simple and intermediate.</td></tr>
+<tr><td>[3]</td><td>Overlap interactions, More filters, begin HUD implementation</td>
+    <td>Filter test and integration into website infrastructure. Refactoring to account for camera feed instability.</td></tr>
+<tr><td>[4]</td><td>Finalize HUD controls, experiment with more shapes beyond finger defined lines</td>
+    <td>Pinch lock, voice, presentation, finalization, and report.</td></tr></table>
+
+<h2>7. Issues</h2>
+<ul>
+<li>FPS drops occur with heavy layering work that require optimization.</li>
+<li><b>Polygon vanishing</b> with fingers far apart or at the edges → padding, clamping and hold timers (2.2).</li>
+<li>Current code format needs to be adjusted for standalone persisting website rather than localhost start up.</li>
+</ul>
+
+<h2>8. Future work</h2>
+<p>Run filters on the GPU (WebGL shaders); add a non-gesture region tool;
+    blink-to-confirm as another lock method; optimization of camera feed fps regarding
+    heavy layering work; audit of detection across skin tones and hand shapes; refactor to become a
+    standalone website software or app.</p>
+
+<h2>References</h2>
+Google. (2024). <i>MediaPipe Hand Landmarker (Tasks Vision)</i>. https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker<br>
+Vaccari, Andrea. (2026, Dec 10). Final Lecture. CSCI 0452: Image Processing, Middlebury College.<br>
+</body></html>
