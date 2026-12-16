@@ -2,7 +2,7 @@
 
 **Team:** Jayden Chen, Julian Grijalva
 **Course:** CSCI 0452 Image Processing 2026
-[Live demo](index.html) (needs a webcam) · [Repository](https://github.com/JayBirddy/camera_finger_filters)
+[Repository](https://github.com/JayBirddy/camera_finger_filters)
 
 ## 1. Introduction
 
