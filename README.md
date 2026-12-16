@@ -1,8 +1,7 @@
 # Hand-Tracked Polygon Filters
 
 **Team:** Jayden Chen, Julian Grijalva |
-**Course:** CSCI 0452 Image Processing 2026 |
-[Repository](https://github.com/JayBirddy/camera_finger_filters)
+**Course:** CSCI 0452 Image Processing 2026
 
 ## 1. Introduction
 
