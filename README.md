@@ -5,9 +5,9 @@
 
 ## 1. Introduction
 
-**Goal.** A webcam page where the user's fingertips define a region (polygon or rectangle) in the live video, and image filters are applied only inside that region. A pinch gesture, a voice command or a button "locks" the region so the filter persists while the hands are free.
+**Goal.** A webcam page where the user's fingertips define a region (polygon or rectangle) in the live video, and image filters are applied only inside that region. A pinch gesture, a voice command or a button "locks" the region so the filter persists while the hands are free. Users can interact with the page in order to express creativity as well as learn about image filters/digital aesthetics.
 
-**Motivation.** The project combines real-time computer vision (hand landmark detection), image processing (convolution, colour mapping, geometric distortion) and interaction design into a dynamic artistic implementation with built-in avenues for user creativity.
+**Motivation.** The project combines real-time computer vision (hand landmark detection), image processing (convolution, colour mapping, geometric distortion, backwards mapping, etc) and interaction design into a dynamic artistic implementation with built-in avenues for user creativity.
 
 ## 2. Methods
 
@@ -34,7 +34,9 @@ Pinch = thumb–index gap / palm width < 0.30 (release > 0.50) on both hands for
 
 ### 2.4 Filters (`control_panel.py`)
 
-23 filters operate on float RGB arrays over the polygon's bounding box: grayscale, sepia, gradient map, split tone, saturation, pixelate, dither, scanlines, vignette, sharpen, bloom, chroma blur, edges, grain, dust, flicker, ghost, chromatic aberration, wave, ripples, glitch slabs, pixel sort, mosaic (Voronoi). Gaussian blur is approximated by three box blurs. Randomness uses a seeded `mulberry32` so effects are stable between frames; animated filters take the frame counter. Filters stack in order; 8 presets (vaporwave, CRT, VHS, …) are preset chains.
+23 filters operate on float RGB arrays over the polygon's bounding box: grayscale, sepia, gradient map, split tone, saturation, pixelate, dither, scanlines, vignette, sharpen, bloom, chroma blur, edges, grain, dust, flicker, ghost, chromatic aberration, wave, ripples, glitch slabs, pixel sort, mosaic (Voronoi). Gaussian blur is approximated by three box blurs. A number of these filters we have seen or even implemented in class, some were researched for this project. Some filters convert to BGR (from rgb) for authentic color mapping applications they are then converted back for output. Randomness uses a seeded `mulberry32` for filters that have random elements (like selection of areas of the image, grain, droplets, etc); animated filters take the frame counter as a variable, mapped to some sort of continuous filter so two connecting frames flow into each other. Filters stack in order; 
+
+8 presets (vaporwave, CRT, VHS, …) are preset chains made up of combinations of the 23 previous filters. Presets are inspired by artistic aesthetics or by technological aesthetics derived from historical hardware limitations (such as CRT displays).
 
 ### 2.5 Interface
 
@@ -91,9 +93,18 @@ The interface assumes two mobile hands and a camera, which excludes some users. 
 
 ## 8. Future work
 
-Run filters on the GPU (WebGL shaders); add a non-gesture region tool; blink-to-confirm as another lock method; optimization of camera feed fps regarding heavy layering work; audit of detection across skin tones and hand shapes; refactor to become a standalone website software or app.
+Run filters on the GPU (WebGL shaders); add a non-gesture region tool; blink-to-confirm as another lock method; optimization of camera feed fps regarding heavy layering work; audit of detection across skin tones and hand shapes; refactor to become a standalone website software or app. Creation of more filters, and user sharing tools for further interactivity.
 
 ## References
+Adobe. (n.d.). What is chromatic aberration and how do you fix it? Retrieved December 17, 2026, from https://www.adobe.com/creativecloud/photography/discover/chromatic-aberration.html
+
+Adobe Express. (2025, April 16). What is vaporwave? Explore the surreal 80s revival warping digital culture. https://www.adobe.com/uk/express/learn/blog/what-is-vaporwave
+
+Lin, D. (2026, May 27). What is dithering? A visual guide to dithering effects in images. Grayscale Image. https://www.grayscaleimage.org/posts/what-is-dithering
+
+Martínez Ojeda, J. (2023, May 25). Forward and backward mapping for computer vision. Towards Data Science. https://towardsdatascience.com/forward-and-backward-mapping-for-computer-vision-833436e2472/
+
+Zukhriddin. (2023, January 26). RGB vs BGR | Relationships between color depth, pixel, and bytes. Medium. https://zrruziev.medium.com/rgb-vs-bgr-relationships-between-color-depth-pixel-and-bytes-7821fa9c6320
 
 Google. (2024). *MediaPipe Hand Landmarker (Tasks Vision)*. https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
 

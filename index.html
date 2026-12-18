@@ -104,9 +104,8 @@
     const sendPinch = () => send(`/pinch?on=${pinch.checked ? 1 : 0}`);
     pinch.addEventListener("change", sendPinch);
 
-    // ================= filter catalog =================
+    //    filter catalog 
     // Every filter in control_panel.FILTERS, with the parameters the UI exposes.
-    // Param keys and defaults mirror the Python signatures. Sizes marked "frac" are fractions of frame width.
     const N     = (k, label, min, max, step, def) => ({k, label, type: "num", min, max, step, def});
     const SEL   = (k, label, opts, def)           => ({k, label, type: "sel", opts, def});
     const COL   = (k, label, def)                 => ({k, label, type: "color", def});
@@ -184,8 +183,7 @@
       ripples:      {label: "Raindrops", group: "Warp", params: [
         N("drops", "Drops", 1, 30, 1, 12),
         N("amplitude", "Strength", 0, 3, .1, 1),
-        N("speed", "Ring speed", 0, 3, .1, 1),
-        N("wobble", "Wobble (frac)", 0, .03, .001, .004)]},
+        N("speed", "Ring speed", 0, 3, .1, 1)]},
       // glitch
       glitch_slabs: {label: "Glitch slabs", group: "Glitch", params: [
         N("count", "Max slabs", 1, 15, 1, 5),
@@ -202,7 +200,7 @@
         N("strength", "Strength", 0, 1, .05, 1)]},
     };
 
-    // High-level looks = ordered chains of the filters above (same as control_panel.PRESETS).
+    // High-level looks = ordered chains of the filters above
     // Params left out fall back to the catalog default.
     const PRESETS = {
       vaporwave: {label: "Vaporwave", chain: [
