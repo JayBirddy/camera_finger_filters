@@ -34,7 +34,7 @@ Pinch = thumb–index gap / palm width < 0.30 (release > 0.50) on both hands for
 
 ### 2.4 Filters (`control_panel.py`)
 
-23 filters operate on float RGB arrays over the polygon's bounding box: grayscale, sepia, gradient map, split tone, saturation, pixelate, dither, scanlines, vignette, sharpen, bloom, chroma blur, edges, grain, dust, flicker, ghost, chromatic aberration, wave, ripples, glitch slabs, pixel sort, mosaic (Voronoi). Gaussian blur is approximated by three box blurs. A number of these filters we have seen or even implemented in class, some were researched for this project. Some filters convert to BGR (from rgb) for authentic color mapping applications they are then converted back for output. Randomness uses a seeded `mulberry32` for filters that have random elements (like selection of areas of the image, grain, droplets, etc); animated filters take the frame counter as a variable, mapped to some sort of continuous filter so two connecting frames flow into each other. Filters stack in order; 
+23 filters operate on float RGB arrays over the polygon's bounding box: grayscale, sepia, gradient map, split tone, saturation, pixelate, dither, scanlines, vignette, sharpen, bloom, chroma blur, edges, grain, dust, flicker, ghost, chromatic aberration, wave, ripples, glitch slabs, pixel sort, mosaic (Voronoi). Gaussian blur is approximated by three box blurs. A number of these filters we have seen or even implemented in class, some were researched for this project. Some filters convert to BGR (from rgb) for authentic color mapping applications they are then converted back for output. Randomness uses a seeded `mulberry32` for filters that have random elements (like selection of areas of the image, grain, droplets, etc); animated filters take the frame counter as a variable, mapped to some sort of continuous filter so two connecting frames flow into each other. Filters stack in order;
 
 8 presets (vaporwave, CRT, VHS, …) are preset chains made up of combinations of the 23 previous filters. Presets are inspired by artistic aesthetics or by technological aesthetics derived from historical hardware limitations (such as CRT displays).
 
@@ -90,6 +90,7 @@ The interface assumes two mobile hands and a camera, which excludes some users. 
 - FPS drops occur with heavy layering work that require optimization.
 - **Polygon vanishing** with fingers far apart or at the edges → padding, clamping and hold timers (2.2).
 - Current code format needs to be adjusted for a standalone persisting website rather than localhost start up.
+- Current program code format is optimized for MacOS and has showcased to run smoother over windows systems
 
 ## 8. Future work
 
